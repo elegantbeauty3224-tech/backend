@@ -812,6 +812,13 @@ exports.updateOrderPrice = async (req, res) => {
       return res.status(404).json({ success: false, message: 'অর্ডার খুঁজে পাওয়া যায়নি।' });
     }
 
+    if (order.courier?.consignmentId || order.courier?.trackingCode) {
+      return res.status(400).json({
+        success: false,
+        message: 'Steadfast কুরিয়ারে পাঠানোর পর মূল্য পরিবর্তন করা যাবে না।',
+      });
+    }
+
     const oldAmount = Number(order.totalAmount) || 0;
     const newAmount = Math.round(parsedAmount);
 

@@ -11,6 +11,7 @@ const {
   getUserOrders,
   trackOrder,
   sendSteadfastOrder,
+  updateOrderPrice,
 } = require('../controllers/orderController');
 
 router.post('/send-steadfast', sendSteadfastOrder);
@@ -26,6 +27,9 @@ router.delete('/actions/purge-cancelled', purgeCancelledOrders);
 
 router.route('/:id/status')
   .patch(updateOrderStatus);
+
+router.route('/:id/price')
+  .patch(updateOrderPrice);
 
 router.route('/:id')
   .get(getOrderById)

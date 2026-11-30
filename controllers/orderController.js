@@ -783,3 +783,61 @@ exports.sendSteadfastOrder = async (req, res) => {
   }
 };
 
+// @desc    Update order total COD price
+// @route   PATCH /api/orders/:id/price
+exports.updateOrderPrice = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const rawAmount = req.body?.totalAmount;
+    const parsedAmount = Number(rawAmount);
+
+    if (rawAmount === undefined || rawAmount === null || rawAmount === '' || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'অনুগ্রহ করে একটি সঠিক মোট মূল্য (০ বা তার বেশি) প্রদান করুন।',
+      });
+    }
+
+    await connectDB();
+
+    let order = null;
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      order = await Order.findById(id);
+    }
+    if (!order) {
+      order = await Order.findOne({ orderNumber: id });
+    }
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'অর্ডার খুঁজে পাওয়া যায়নি।' });
+    }
+
+    const oldAmount = Number(order.totalAmount) || 0;
+    const newAmount = Math.round(parsedAmount);
+
+    order.totalAmount = newAmount;
+    if (!Array.isArray(order.statusHistory)) {
+      order.statusHistory = [];
+    }
+    order.statusHistory.push({
+      status: order.orderStatus || 'Pending',
+      note: `অ্যাডমিন মোট মূল্য পরিবর্তন করেছেন: ৳${oldAmount} → ৳${newAmount}`,
+      timestamp: new Date(),
+    });
+
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      data: order,
+      message: `অর্ডারের মোট মূল্য ৳${newAmount} আপডেট করা হয়েছে।`,
+    });
+  } catch (error) {
+    console.error('updateOrderPrice error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'মূল্য আপডেট করতে সমস্যা হয়েছে।',
+    });
+  }
+};
+

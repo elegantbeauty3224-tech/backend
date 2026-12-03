@@ -29,7 +29,9 @@ router.route('/:id/status')
   .patch(updateOrderStatus);
 
 router.route('/:id/price')
-  .patch(updateOrderPrice);
+  .patch(updateOrderPrice)
+  .put(updateOrderPrice)
+  .post(updateOrderPrice);
 
 router.route('/:id')
   .get(getOrderById)

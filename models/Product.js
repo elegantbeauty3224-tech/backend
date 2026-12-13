@@ -9,6 +9,15 @@ const VariantSchema = new mongoose.Schema({
   extraPrice: { type: Number, default: 0 },
 });
 
+const SizePriceSchema = new mongoose.Schema(
+  {
+    size: { type: String, required: true, trim: true },
+    regularPrice: { type: Number, required: true },
+    salePrice: { type: Number, default: null },
+  },
+  { _id: false }
+);
+
 const ReviewSchema = new mongoose.Schema({
   userName: { type: String, required: true, trim: true },
   userEmail: { type: String, trim: true, default: '' },
@@ -46,6 +55,7 @@ const ProductSchema = new mongoose.Schema(
     images: [{ type: String }],
     variants: [VariantSchema],
     sizes: [{ type: String }],
+    sizePrices: [SizePriceSchema],
     deliveryInfo: {
       insideDhakaFee: { type: Number, default: 70 },
       outsideDhakaFee: { type: Number, default: 130 },

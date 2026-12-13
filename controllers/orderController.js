@@ -182,7 +182,19 @@ exports.createOrder = async (req, res) => {
         try {
           const dbProd = await Product.findById(productId);
           if (dbProd) {
-            verifiedUnitPrice = Number(dbProd.salePrice) || Number(dbProd.regularPrice) || 0;
+            const reqSizeKey = String(item.size || '').trim().replace(/\s+/g, ' ').toLowerCase();
+            const matchedSizePrice =
+              reqSizeKey && Array.isArray(dbProd.sizePrices)
+                ? dbProd.sizePrices.find(
+                    (sp) => String(sp.size || '').trim().replace(/\s+/g, ' ').toLowerCase() === reqSizeKey
+                  )
+                : null;
+            if (matchedSizePrice) {
+              verifiedUnitPrice =
+                Number(matchedSizePrice.salePrice) || Number(matchedSizePrice.regularPrice) || 0;
+            } else {
+              verifiedUnitPrice = Number(dbProd.salePrice) || Number(dbProd.regularPrice) || 0;
+            }
             verifiedTitle = dbProd.title || verifiedTitle;
             if (dbProd.images && dbProd.images.length > 0) {
               verifiedImage = dbProd.images[0];

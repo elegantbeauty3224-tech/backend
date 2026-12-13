@@ -2,6 +2,95 @@ const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const connectDB = require('../config/db');
 
+function normalizeSizeDisplay(val) {
+  return String(val || '').trim().replace(/\s+/g, ' ');
+}
+
+function normalizeSizeKey(val) {
+  return normalizeSizeDisplay(val).toLowerCase();
+}
+
+/**
+ * Validates and normalizes `sizePrices`, and when non-empty, auto-derives
+ * `sizes`, `regularPrice`, `salePrice`, and `discountPercent` for backward compatibility.
+ */
+function applySizePricesToPayload(payload) {
+  if (!payload || payload.sizePrices === undefined) {
+    return { error: null };
+  }
+
+  if (!Array.isArray(payload.sizePrices) || payload.sizePrices.length === 0) {
+    payload.sizePrices = [];
+    return { error: null };
+  }
+
+  const seenKeys = new Set();
+  const cleaned = [];
+
+  for (const row of payload.sizePrices) {
+    if (!row) continue;
+    const sizeDisplay = normalizeSizeDisplay(row.size);
+    if (!sizeDisplay) continue;
+
+    const key = sizeDisplay.toLowerCase();
+    if (seenKeys.has(key)) {
+      continue;
+    }
+    seenKeys.add(key);
+
+    const regPrice = Number(row.regularPrice);
+    if (!Number.isFinite(regPrice) || regPrice <= 0) {
+      return { error: `সাইজ "${sizeDisplay}"-এর রেগুলার প্রাইস অবশ্যই ০-এর বেশি হতে হবে।` };
+    }
+
+    const rawOffer = row.salePrice !== undefined ? row.salePrice : row.offerPrice;
+    let salePrice = null;
+    if (rawOffer !== null && rawOffer !== undefined && String(rawOffer).trim() !== '') {
+      const parsedOffer = Number(rawOffer);
+      if (!Number.isFinite(parsedOffer) || parsedOffer <= 0) {
+        return { error: `সাইজ "${sizeDisplay}"-এর অফার প্রাইস অবশ্যই ০-এর বেশি হতে হবে।` };
+      }
+      if (parsedOffer >= regPrice) {
+        return { error: `সাইজ "${sizeDisplay}"-এর অফার প্রাইস অবশ্যই রেগুলার প্রাইস (৳${regPrice})-এর কম হতে হবে।` };
+      }
+      salePrice = parsedOffer;
+    }
+
+    cleaned.push({
+      size: sizeDisplay,
+      regularPrice: regPrice,
+      salePrice,
+    });
+  }
+
+  payload.sizePrices = cleaned;
+
+  if (cleaned.length > 0) {
+    payload.sizes = cleaned.map((r) => r.size);
+
+    let bestRow = cleaned[0];
+    let bestEffective = bestRow.salePrice !== null ? bestRow.salePrice : bestRow.regularPrice;
+
+    for (let i = 1; i < cleaned.length; i++) {
+      const row = cleaned[i];
+      const eff = row.salePrice !== null ? row.salePrice : row.regularPrice;
+      if (eff < bestEffective) {
+        bestEffective = eff;
+        bestRow = row;
+      }
+    }
+
+    payload.regularPrice = bestRow.regularPrice;
+    payload.salePrice = bestRow.salePrice !== null ? bestRow.salePrice : bestRow.regularPrice;
+    payload.discountPercent =
+      bestRow.salePrice !== null && bestRow.regularPrice > 0
+        ? Math.round(((bestRow.regularPrice - bestRow.salePrice) / bestRow.regularPrice) * 100)
+        : 0;
+  }
+
+  return { error: null };
+}
+
 // @desc    Get all products with search, category filtering & pagination
 // @route   GET /api/products
 exports.getProducts = async (req, res) => {
@@ -120,6 +209,12 @@ exports.createProduct = async (req, res) => {
       productData.sizes = productData.sizes.map((s) => (typeof s === 'string' ? s.trim() : String(s))).filter(Boolean);
     }
 
+    // Validate & apply per-size prices if provided (auto-derives sizes, regularPrice, salePrice)
+    const sizePriceCheck = applySizePricesToPayload(productData);
+    if (sizePriceCheck.error) {
+      return res.status(400).json({ success: false, message: sizePriceCheck.error });
+    }
+
     // Ensure authentic reviews: newly added products default to 0 reviews & 0 rating
     if (!productData.reviews || !Array.isArray(productData.reviews) || productData.reviews.length === 0) {
       productData.reviews = [];
@@ -165,6 +260,12 @@ exports.updateProduct = async (req, res) => {
       } else if (Array.isArray(updatePayload.sizes)) {
         updatePayload.sizes = updatePayload.sizes.map((s) => (typeof s === 'string' ? s.trim() : String(s))).filter(Boolean);
       }
+    }
+
+    // Validate & apply per-size prices if provided (auto-derives sizes, regularPrice, salePrice)
+    const sizePriceCheck = applySizePricesToPayload(updatePayload);
+    if (sizePriceCheck.error) {
+      return res.status(400).json({ success: false, message: sizePriceCheck.error });
     }
 
     let product = null;

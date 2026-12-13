@@ -176,33 +176,49 @@ exports.createOrder = async (req, res) => {
       let verifiedUnitPrice = 0;
       let verifiedTitle = sanitizeText(item.productTitle || item.title || 'পণ্য', 150);
       let verifiedImage = item.image || '/banner.jpeg';
+      let verifiedSize = sanitizeText(item.size || '', 50);
 
       const productId = item.product || item.id;
       if (productId && mongoose.Types.ObjectId.isValid(productId)) {
-        try {
-          const dbProd = await Product.findById(productId);
-          if (dbProd) {
-            const reqSizeKey = String(item.size || '').trim().replace(/\s+/g, ' ').toLowerCase();
-            const matchedSizePrice =
-              reqSizeKey && Array.isArray(dbProd.sizePrices)
-                ? dbProd.sizePrices.find(
-                    (sp) => String(sp.size || '').trim().replace(/\s+/g, ' ').toLowerCase() === reqSizeKey
-                  )
+        const dbProd = await Product.findById(productId);
+        if (dbProd) {
+          const reqSizeKey = String(item.size || '').trim().replace(/\s+/g, ' ').toLowerCase();
+          const hasSizePrices = Array.isArray(dbProd.sizePrices) && dbProd.sizePrices.length > 0;
+
+          if (hasSizePrices) {
+            const matchedSizePrice = reqSizeKey
+              ? dbProd.sizePrices.find(
+                  (sp) => String(sp.size || '').trim().replace(/\s+/g, ' ').toLowerCase() === reqSizeKey
+                )
+              : null;
+
+            if (!matchedSizePrice) {
+              return res.status(400).json({
+                success: false,
+                message: `নির্বাচিত সাইজ (${item.size || 'অনির্ধারিত'}) এই পণ্যে উপলব্ধ নয়। অনুগ্রহ করে সঠিক সাইজ নির্বাচন করুন।`,
+              });
+            }
+
+            const regP = Number(matchedSizePrice.regularPrice) || 0;
+            const saleP =
+              matchedSizePrice.salePrice !== null &&
+              matchedSizePrice.salePrice !== undefined &&
+              Number(matchedSizePrice.salePrice) > 0 &&
+              Number(matchedSizePrice.salePrice) < regP
+                ? Number(matchedSizePrice.salePrice)
                 : null;
-            if (matchedSizePrice) {
-              verifiedUnitPrice =
-                Number(matchedSizePrice.salePrice) || Number(matchedSizePrice.regularPrice) || 0;
-            } else {
-              verifiedUnitPrice = Number(dbProd.salePrice) || Number(dbProd.regularPrice) || 0;
-            }
-            verifiedTitle = dbProd.title || verifiedTitle;
-            if (dbProd.images && dbProd.images.length > 0) {
-              verifiedImage = dbProd.images[0];
-            }
+
+            verifiedUnitPrice = saleP !== null ? saleP : regP;
+            verifiedSize = matchedSizePrice.size;
           } else {
-            verifiedUnitPrice = Math.max(0, Number(item.unitPrice) || 0);
+            verifiedUnitPrice = Number(dbProd.salePrice) || Number(dbProd.regularPrice) || 0;
           }
-        } catch {
+
+          verifiedTitle = dbProd.title || verifiedTitle;
+          if (dbProd.images && dbProd.images.length > 0) {
+            verifiedImage = dbProd.images[0];
+          }
+        } else {
           verifiedUnitPrice = Math.max(0, Number(item.unitPrice) || 0);
         }
       } else {
@@ -217,7 +233,7 @@ exports.createOrder = async (req, res) => {
         productTitle: verifiedTitle,
         variantName: sanitizeText(item.variantName || 'Default', 50),
         colorCode: sanitizeText(item.colorCode || '', 20),
-        size: sanitizeText(item.size || '', 30),
+        size: verifiedSize,
         quantity,
         unitPrice: verifiedUnitPrice,
         totalPrice: verifiedTotalPrice,
